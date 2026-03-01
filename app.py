@@ -9,6 +9,7 @@ import os
 from dotenv import load_dotenv
 from openai import OpenAI
 import json
+import re
 
 # Load environment variables
 load_dotenv()
@@ -62,57 +63,46 @@ def execute_python_code(code: str) -> dict:
 
 # ---------- AI ANALYSIS ----------
 
-def analyze_error_with_ai(code: str, tb: str) -> List[int]:
+def analyze_error(traceback_text: str) -> List[int]:
+    """
+    Extract line numbers safely.
+    Always return at least one line number.
+    """
 
-    prompt = f"""
-You are a Python error analyzer.
+    matches = re.findall(r'File "<string>", line (\d+)', traceback_text)
 
-Given the code and traceback below,
-return ONLY valid JSON in this format:
+    if matches:
+        return [int(line) for line in matches]
 
-{{ "error_lines": [line_numbers] }}
+    # Fallback generic pattern
+    generic = re.findall(r'line (\d+)', traceback_text)
+    if generic:
+        return [int(generic[-1])]
 
-CODE:
-{code}
-
-TRACEBACK:
-{tb}
-"""
-
-    response = client.chat.completions.create(
-        model="gpt-4.1-mini",
-        messages=[
-            {"role": "system", "content": "Return only JSON."},
-            {"role": "user", "content": prompt}
-        ],
-        temperature=0
-    )
-
-    content = response.choices[0].message.content
-
-    data = json.loads(content)
-
-    validated = ErrorSchema(**data)
-
-    return validated.error_lines
+    # Final fallback
+    return [1]
 
 # ---------- ENDPOINT ----------
 
 @app.post("/code-interpreter", response_model=CodeResponse)
 def run_code(request: CodeRequest):
 
-    execution = execute_python_code(request.code)
+    try:
+        execution = execute_python_code(request.code)
 
-    if execution["success"]:
-        return CodeResponse(error=[], result=execution["output"])
+        if execution["success"]:
+            return CodeResponse(error=[], result=execution["output"])
 
-    else:
-        error_lines = analyze_error_with_ai(
-            request.code,
-            execution["output"]
-        )
+        else:
+            error_lines = analyze_error(execution["output"])
 
+            return CodeResponse(
+                error=error_lines,
+                result=execution["output"]
+            )
+
+    except Exception as e:
         return CodeResponse(
-            error=error_lines,
-            result=execution["output"]
+            error=[1],
+            result=str(e)
         )
