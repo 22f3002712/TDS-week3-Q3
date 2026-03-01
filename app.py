@@ -10,6 +10,7 @@ from dotenv import load_dotenv
 from openai import OpenAI
 import json
 import re
+from typing import List
 
 # Load environment variables
 load_dotenv()
@@ -72,14 +73,15 @@ def analyze_error(traceback_text: str) -> List[int]:
     matches = re.findall(r'File "<string>", line (\d+)', traceback_text)
 
     if matches:
-        return [int(line) for line in matches]
+        # Return only the LAST match (actual error line)
+        return [int(matches[-1])]
 
-    # Fallback generic pattern
+    # Fallback generic
     generic = re.findall(r'line (\d+)', traceback_text)
     if generic:
         return [int(generic[-1])]
 
-    # Final fallback
+    # Absolute fallback
     return [1]
 
 # ---------- ENDPOINT ----------
